@@ -91,7 +91,9 @@ final class AtuNewsService {
     func fetchNews() async -> [AtuNews] {
         do {
             let (data, _) = try await URLSession.shared.data(from: newsURL)
-            guard let html = String(data: data, encoding: .utf8) else { return [] }
+            guard let html = String(data: data, encoding: .utf8) else {
+                return []
+            }
             return parseNews(html)
         } catch {
             return []
@@ -99,32 +101,68 @@ final class AtuNewsService {
     }
 
     private func parseNews(_ html: String) -> [AtuNews] {
-        let pattern = #"<div class="blog-item.*?">.*?<img\s+src="([^"]+)".*?<span><i class="fa fa-calendar"></i>\s*<a href="#">([^<]+)</a>.*?<h3>\s*<a href="([^"]+)".*?>(.*?)</a></h3>.*?<div class="blog-desc">\s*<p>(.*?)</p>"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators, .caseInsensitive]) else { return [] }
-        let range = NSRange(html.startIndex..<html.endIndex, in: html)
-        return regex.matches(in: html, range: range).compactMap { match in
-            guard match.numberOfRanges == 6 else { return nil }
-            func group(_ idx: Int) -> String {
-                guard let range = Range(match.range(at: idx), in: html) else { return "" }
+        let pattern = #"<div[^>]*class=["'][^"']*blog-item[^"']*["'][^>]*>.*?<img[^>]*src=["']([^"']+)["'][^>]*>.*?<span[^>]*>(.*?)</span>.*?<a[^>]*href=["']([^"']+)["'][^>]*>.*?<h3[^>]*>(.*?)</h3>.*?<p[^>]*>(.*?)</p>"#
+
+        guard let regex = try? NSRegularExpression(
+            pattern: pattern,
+            options: [.dotMatchesLineSeparators, .caseInsensitive]
+        ) else {
+            return []
+        }
+
+        let nsRange = NSRange(html.startIndex..<html.endIndex, in: html)
+        let matches = regex.matches(in: html, options: [], range: nsRange)
+
+        return matches.compactMap { match in
+            func group(_ index: Int) -> String {
+                guard match.numberOfRanges > index,
+                      let range = Range(match.range(at: index), in: html) else {
+                    return ""
+                }
                 return String(html[range])
             }
+
+            let imageUrl = makeAbsoluteUrl(clean(group(1)))
+            let date = clean(group(2))
+            let url = makeAbsoluteUrl(clean(group(3)))
+            let title = clean(group(4))
+            let summary = String(clean(group(5)).prefix(180))
+
+            guard !title.isEmpty else {
+                return nil
+            }
+
             return AtuNews(
-                title: clean(group(4)),
-                date: clean(group(2)),
-                summary: String(clean(group(5)).prefix(180)),
-                url: clean(group(3)),
-                imageUrl: clean(group(1))
+                title: title,
+                date: date,
+                summary: summary,
+                url: url,
+                imageUrl: imageUrl
             )
-        }.filter { !$0.title.isEmpty }
+        }
+    }
+
+    private func makeAbsoluteUrl(_ value: String) -> String {
+        if value.hasPrefix("http") {
+            return value
+        }
+
+        if value.hasPrefix("/") {
+            return "https://atu.edu.az\(value)"
+        }
+
+        return "https://atu.edu.az/\(value)"
     }
 
     private func clean(_ value: String) -> String {
         value
             .replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
             .replacingOccurrences(of: "&nbsp;", with: " ")
+            .replacingOccurrences(of: "&#160;", with: " ")
             .replacingOccurrences(of: "&amp;", with: "&")
             .replacingOccurrences(of: "&quot;", with: "\"")
-            .replacingOccurrences(of: "&#039;", with: "'")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&apos;", with: "'")
             .replacingOccurrences(of: "&lt;", with: "<")
             .replacingOccurrences(of: "&gt;", with: ">")
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
