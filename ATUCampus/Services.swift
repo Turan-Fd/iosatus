@@ -94,77 +94,55 @@ final class AtuNewsService {
             guard let html = String(data: data, encoding: .utf8) else {
                 return []
             }
-            return parseNews(html)
+            return simpleParse(html)
         } catch {
             return []
         }
     }
 
-    private func parseNews(_ html: String) -> [AtuNews] {
-        let pattern = #"<div[^>]*class=["'][^"']*blog-item[^"']*["'][^>]*>.*?<img[^>]*src=["']([^"']+)["'][^>]*>.*?<span[^>]*>(.*?)</span>.*?<a[^>]*href=["']([^"']+)["'][^>]*>.*?<h3[^>]*>(.*?)</h3>.*?<p[^>]*>(.*?)</p>"#
+    private func simpleParse(_ html: String) -> [AtuNews] {
+        var news: [AtuNews] = []
 
-        guard let regex = try? NSRegularExpression(
-            pattern: pattern,
-            options: [.dotMatchesLineSeparators, .caseInsensitive]
-        ) else {
-            return []
+        let parts = html.components(separatedBy: "<div class=\"blog-item\">")
+
+        for part in parts.dropFirst() {
+            let title = extract(part, start: "<h3>", end: "</h3>")
+            let date = extract(part, start: "<span>", end: "</span>")
+            let desc = extract(part, start: "<p>", end: "</p>")
+            let img = extract(part, start: "src=\"", end: "\"")
+            let link = extract(part, start: "<a href=\"", end: "\"")
+
+            if !title.isEmpty {
+                news.append(
+                    AtuNews(
+                        title: clean(title),
+                        date: clean(date),
+                        summary: clean(desc),
+                        url: makeAbsolute(link),
+                        imageUrl: makeAbsolute(img)
+                    )
+                )
+            }
         }
 
-        let nsRange = NSRange(html.startIndex..<html.endIndex, in: html)
-        let matches = regex.matches(in: html, options: [], range: nsRange)
-
-        return matches.compactMap { match in
-            func group(_ index: Int) -> String {
-                guard match.numberOfRanges > index,
-                      let range = Range(match.range(at: index), in: html) else {
-                    return ""
-                }
-                return String(html[range])
-            }
-
-            let imageUrl = makeAbsoluteUrl(clean(group(1)))
-            let date = clean(group(2))
-            let url = makeAbsoluteUrl(clean(group(3)))
-            let title = clean(group(4))
-            let summary = String(clean(group(5)).prefix(180))
-
-            guard !title.isEmpty else {
-                return nil
-            }
-
-            return AtuNews(
-                title: title,
-                date: date,
-                summary: summary,
-                url: url,
-                imageUrl: imageUrl
-            )
-        }
+        return news
     }
 
-    private func makeAbsoluteUrl(_ value: String) -> String {
-        if value.hasPrefix("http") {
-            return value
-        }
+    private func extract(_ text: String, start: String, end: String) -> String {
+        guard let r1 = text.range(of: start) else { return "" }
+        guard let r2 = text.range(of: end, range: r1.upperBound..<text.endIndex) else { return "" }
+        return String(text[r1.upperBound..<r2.lowerBound])
+    }
 
-        if value.hasPrefix("/") {
-            return "https://atu.edu.az\(value)"
-        }
-
-        return "https://atu.edu.az/\(value)"
+    private func makeAbsolute(_ url: String) -> String {
+        if url.hasPrefix("http") { return url }
+        if url.hasPrefix("/") { return "https://atu.edu.az\(url)" }
+        return "https://atu.edu.az/\(url)"
     }
 
     private func clean(_ value: String) -> String {
         value
             .replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
-            .replacingOccurrences(of: "&nbsp;", with: " ")
-            .replacingOccurrences(of: "&#160;", with: " ")
-            .replacingOccurrences(of: "&amp;", with: "&")
-            .replacingOccurrences(of: "&quot;", with: "\"")
-            .replacingOccurrences(of: "&#39;", with: "'")
-            .replacingOccurrences(of: "&apos;", with: "'")
-            .replacingOccurrences(of: "&lt;", with: "<")
-            .replacingOccurrences(of: "&gt;", with: ">")
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
