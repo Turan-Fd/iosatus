@@ -10,20 +10,41 @@ workflows:
     scripts:
       - name: Install XcodeGen
         script: |
-          brew install xcodegen
+          brew update
+          brew install xcodegen || true
+          xcodegen --version
+
+      - name: Show repository files
+        script: |
+          pwd
+          ls -la
+          find . -maxdepth 3 -type f | sort
 
       - name: Generate Xcode project
         script: |
           xcodegen generate
+          ls -la
+          ls -la *.xcodeproj || true
+
+      - name: Show available schemes and destinations
+        script: |
+          xcodebuild -list -project ATUCampus.xcodeproj
+          xcodebuild -showdestinations \
+            -project ATUCampus.xcodeproj \
+            -scheme ATUCampus || true
 
       - name: Build for iOS Simulator
         script: |
           xcodebuild build \
             -project ATUCampus.xcodeproj \
             -scheme ATUCampus \
-            -destination 'platform=iOS Simulator,name=iPhone 15' \
-            CODE_SIGNING_ALLOWED=NO
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
 
     artifacts:
       - build/**
-      - DerivedData/**
+      - "*.xcodeproj/**"
